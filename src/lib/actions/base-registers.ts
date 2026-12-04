@@ -733,10 +733,11 @@ export async function createIncomeEntry(formData: FormData) {
     if (!amount) throw new Error("Informe um valor recebido maior que zero.");
     const receivedDate = readDate(formData, "data_recebimento");
     if (!receivedDate) throw new Error("Informe a data do recebimento.");
+    const categoryId = readText(formData, "categoria_id", true);
     const supabase = await createClient();
     const { error } = await supabase.from("income_entries").insert({
       project_id: projectId,
-      category_id: readText(formData, "categoria_id"),
+      category_id: categoryId,
       received_date: receivedDate,
       amount,
       origin: readText(formData, "origem", true),
@@ -765,6 +766,7 @@ export async function updateIncomeEntry(formData: FormData) {
     if (!amount) throw new Error("Informe um valor recebido maior que zero.");
     const receivedDate = readDate(formData, "data_recebimento");
     if (!receivedDate) throw new Error("Informe a data do recebimento.");
+    const categoryId = readText(formData, "categoria_id", true);
     const supabase = await createClient();
     const { data: income, error: incomeError } = await supabase
       .from("income_entries")
@@ -775,7 +777,7 @@ export async function updateIncomeEntry(formData: FormData) {
     await currentProjectProfile(["admin", "financeiro"], income.project_id);
     const { error } = await supabase.rpc("update_income_entry", {
       target_income_id: incomeId,
-      target_category_id: readText(formData, "categoria_id"),
+      target_category_id: categoryId,
       target_received_date: receivedDate,
       target_amount: amount,
       target_origin: readText(formData, "origem", true),

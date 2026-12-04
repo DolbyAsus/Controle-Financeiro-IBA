@@ -20,7 +20,7 @@ export function IncomeEditDialog({ income, categories, returnTo }: { income: Inc
         <DialogBody><form action={updateIncomeEntry} className="grid gap-4 md:grid-cols-2">
           <input name="entrada_id" type="hidden" value={income.id} />
           {returnTo ? <input name="retorno" type="hidden" value={returnTo} /> : null}
-          <label className="grid gap-1.5 text-sm font-medium">Categoria<select className="h-9 rounded-lg border border-input bg-background px-3 text-sm" name="categoria_id" defaultValue={income.category_id || ""}><option value="">Não classificada</option>{categoryOptions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+          <label className="grid gap-1.5 text-sm font-medium">Categoria *<select className="h-9 rounded-lg border border-input bg-background px-3 text-sm" name="categoria_id" required defaultValue={income.category_id || ""}><option disabled value="">Selecione</option>{categoryOptions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
           <label className="grid gap-1.5 text-sm font-medium">Origem *<Input name="origem" required maxLength={160} defaultValue={income.origin} /></label>
           <label className="grid gap-1.5 text-sm font-medium">Valor *<input className="h-9 rounded-lg border border-input bg-background px-3 text-sm" name="valor" required min="0.01" step="0.01" type="number" defaultValue={Number(income.amount).toFixed(2)} /></label>
           <label className="grid gap-1.5 text-sm font-medium">Data de recebimento *<input className="h-9 rounded-lg border border-input bg-background px-3 text-sm" name="data_recebimento" required type="date" defaultValue={income.received_date} /></label>

@@ -2,7 +2,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 
-select plan(12);
+select plan(15);
 
 insert into public.churches (id, name)
 values
@@ -216,6 +216,46 @@ select results_eq(
   $$,
   array[100::numeric],
   'competência de fevereiro entra quando o primeiro dia pertence ao intervalo'
+);
+
+select results_eq(
+  $$
+    select count(*)
+    from public.get_project_category_report(
+      '20000000-0000-0000-0000-000000000202'::uuid,
+      '2026-01-01'::date,
+      '2026-12-31'::date
+    )
+  $$,
+  array[0::bigint],
+  'relatório por categoria não retorna projeto de outra igreja'
+);
+
+select results_eq(
+  $$
+    select count(*)
+    from public.get_project_category_report(
+      '10000000-0000-0000-0000-000000000101'::uuid,
+      '2026-01-01'::date,
+      '2026-12-31'::date
+    )
+  $$,
+  array[1::bigint],
+  'relatório por categoria retorna projeto autorizado'
+);
+
+select results_eq(
+  $$
+    select category_type, income_total, expense_total
+    from public.get_project_category_report(
+      '10000000-0000-0000-0000-000000000101'::uuid,
+      '2026-01-15'::date,
+      '2026-02-15'::date
+    )
+    where category_name = 'Saídas A'
+  $$,
+  $$values ('saida'::public.category_type, 0::numeric, 100::numeric)$$,
+  'relatório separa categoria de saída e soma despesas do período'
 );
 
 reset role;

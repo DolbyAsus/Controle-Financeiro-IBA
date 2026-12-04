@@ -25,6 +25,7 @@ import {
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { getProjectWorkspaceAccess, getWorkspaceProfile } from "@/lib/project-access";
+import { relatedName } from "@/lib/supabase-relations";
 
 export const dynamic = "force-dynamic";
 const money = new Intl.NumberFormat("pt-BR", {
@@ -122,18 +123,19 @@ export default async function IncomePage({
             </select>
           </label>}
           <label className="grid gap-1.5 text-sm font-medium">
-            Categoria
+            Categoria *
             <select
               className="h-9 rounded-lg border border-input bg-transparent px-3 text-sm"
               name="categoria_id"
+              required
               defaultValue=""
             >
-              <option value="">Não classificada</option>
+              <option disabled value="">Selecione</option>
               {categories.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.name}
-                  {item.projects?.[0]?.name
-                    ? ` · ${item.projects[0].name}`
+                  {relatedName(item.projects)
+                    ? ` · ${relatedName(item.projects)}`
                     : ""}
                 </option>
               ))}
@@ -204,9 +206,18 @@ export default async function IncomePage({
             />
           </label>
           <div className="md:col-span-2">
-            <Button type="submit" disabled={projects.length === 0}>
+            <Button
+              type="submit"
+              disabled={projects.length === 0 || categories.length === 0}
+            >
               Registrar entrada
             </Button>
+            {categories.length === 0 ? (
+              <p className="mt-2 text-sm text-amber-800" role="alert">
+                Cadastre uma categoria de entrada ou entrada e saída antes de
+                registrar o lançamento.
+              </p>
+            ) : null}
           </div>
         </form>
       }
@@ -235,8 +246,11 @@ export default async function IncomePage({
                       </Badge>
                     </div>
                     <p className="mt-2 text-sm text-muted-foreground">
-                      {item.projects?.[0]?.name || "Projeto"} ·{" "}
+                      {relatedName(item.projects) || "Projeto"} ·{" "}
                       {item.received_date}
+                    </p>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      Categoria: {relatedName(item.categories) || "Sem categoria"}
                     </p>
                     {canEditIncome ? <div className="mt-3"><IncomeEditDialog income={item} categories={categories} returnTo={returnTo} /></div> : null}
                   </article>
@@ -261,9 +275,9 @@ export default async function IncomePage({
                         <TableCell className="font-medium">
                           {item.origin}
                         </TableCell>
-                        <TableCell>{item.projects?.[0]?.name || "—"}</TableCell>
+                        <TableCell>{relatedName(item.projects) || "—"}</TableCell>
                         <TableCell>
-                          {item.categories?.[0]?.name || "—"}
+                          {relatedName(item.categories) || "Sem categoria"}
                         </TableCell>
                         <TableCell>
                           {new Intl.DateTimeFormat("pt-BR", {

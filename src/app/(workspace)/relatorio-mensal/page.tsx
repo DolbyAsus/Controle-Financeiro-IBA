@@ -11,8 +11,13 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Pagination, databasePage, paginationRange } from "@/components/modules/pagination";
+import {
+  type CategoryReportRow,
+  groupCategoryReport,
+} from "@/lib/category-report";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
+import { relatedName, relatedRecord } from "@/lib/supabase-relations";
 
 export const dynamic = "force-dynamic";
 const money = new Intl.NumberFormat("pt-BR", {
@@ -97,11 +102,12 @@ export default async function MonthlyReportPage({
     expensesResult,
     budgetsResult,
     summaryResult,
+    categoryReportResult,
   ] = supabase
     ? await Promise.all([
         supabase
           .from("income_entries")
-          .select("id, project_id, amount, received_date, origin, projects(name)", { count: "exact" })
+          .select("id, project_id, amount, received_date, origin, projects(name), categories(name)", { count: "exact" })
           .eq("project_id", lockedProjectId)
           .eq("status", "recebida")
           .gte("received_date", range.start)
@@ -112,7 +118,7 @@ export default async function MonthlyReportPage({
         supabase
           .from("payments")
           .select(
-            "id, project_id, amount, payment_date, expenses!inner(description, status), projects(name)",
+            "id, project_id, amount, payment_date, expenses!inner(description, status, categories(name)), projects(name)",
             { count: "exact" },
           )
           .eq("project_id", lockedProjectId)
@@ -125,7 +131,7 @@ export default async function MonthlyReportPage({
         supabase
           .from("expenses")
           .select(
-            "id, project_id, description, approved_value, remaining_value, competence, expected_date, projects(name)",
+            "id, project_id, description, approved_value, remaining_value, competence, expected_date, projects(name), categories(name)",
             { count: "exact" },
           )
           .eq("project_id", lockedProjectId)
@@ -137,7 +143,7 @@ export default async function MonthlyReportPage({
         supabase
           .from("budgets")
           .select(
-            "id, project_id, title, budget_value, competence, expected_date, projects(name)",
+            "id, project_id, title, budget_value, competence, expected_date, projects(name), categories(name)",
             { count: "exact" },
           )
           .eq("project_id", lockedProjectId)
@@ -154,18 +160,27 @@ export default async function MonthlyReportPage({
           target_start_date: range.start,
           target_end_date: range.end,
         }),
+        supabase.rpc("get_project_category_report", {
+          target_project_id: lockedProjectId,
+          target_start_date: range.start,
+          target_end_date: range.end,
+        }),
       ])
-      : [null, null, null, null, null];
+      : [null, null, null, null, null, null];
   const incomes = incomesResult?.data ?? [];
   const payments = paymentsResult?.data ?? [];
   const expenses = expensesResult?.data ?? [];
   const budgets = budgetsResult?.data ?? [];
   const summary = summaryResult?.data?.[0];
+  const categoryReport = (categoryReportResult?.data ?? []) as CategoryReportRow[];
+  const categoryGroups = groupCategoryReport(categoryReport);
   const incomeTotal = Number(summary?.received_income ?? 0);
   const paymentTotal = Number(summary?.paid_expenses ?? 0);
   const expenseTotal = Number(summary?.approved_expenses ?? 0);
-  const projectName = (item: { projects?: { name: string }[] | null }) =>
-    item.projects?.[0]?.name || "Projeto";
+  const projectName = (item: { projects?: unknown }) =>
+    relatedName(item.projects) || "Projeto";
+  const paymentExpense = (relation: unknown) =>
+    relatedRecord<{ description?: string | null; categories?: unknown }>(relation);
   const incomePage = databasePage(incomes, incomesResult?.count ?? 0, incomeRange.page);
   const expensePage = databasePage(expenses, expensesResult?.count ?? 0, expenseRange.page);
   const paymentPage = databasePage(payments, paymentsResult?.count ?? 0, paymentRange.page);
@@ -250,6 +265,38 @@ export default async function MonthlyReportPage({
           <Metric label="Resultado do período" value={incomeTotal - paymentTotal} />
         </CardContent>
       </Card>
+      <section aria-labelledby="category-report-title" className="space-y-3">
+        <div>
+          <h2 id="category-report-title" className="text-xl font-semibold">
+            Movimentação por categoria
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            Categorias separadas pelo uso cadastrado. Saídas consideram as
+            despesas aprovadas no período.
+          </p>
+        </div>
+        <div className="grid gap-4 xl:grid-cols-3">
+          <CategoryReportCard
+            title="Categorias de entrada"
+            description="Recursos recebidos"
+            rows={categoryGroups.entrada}
+            showIncome
+          />
+          <CategoryReportCard
+            title="Categorias de saída"
+            description="Despesas aprovadas"
+            rows={categoryGroups.saida}
+            showExpense
+          />
+          <CategoryReportCard
+            title="Categorias de entrada e saída"
+            description="Movimentação nos dois sentidos"
+            rows={categoryGroups.ambos}
+            showIncome
+            showExpense
+          />
+        </div>
+      </section>
       <section className="grid gap-4 xl:grid-cols-2">
         <List
           title={`Entradas (${incomePage.count})`}
@@ -260,7 +307,7 @@ export default async function MonthlyReportPage({
             <Item
               key={item.id}
               title={item.origin}
-              subtitle={`${projectName(item)} · ${item.received_date}`}
+              subtitle={`${projectName(item)} · ${relatedName(item.categories) || "Sem categoria"} · ${item.received_date}`}
               value={Number(item.amount)}
             />
           ))}
@@ -274,7 +321,7 @@ export default async function MonthlyReportPage({
             <Item
               key={item.id}
               title={item.description}
-              subtitle={`${projectName(item)} · Saldo ${money.format(Number(item.remaining_value))}`}
+              subtitle={`${projectName(item)} · ${relatedName(item.categories) || "Sem categoria"} · Saldo ${money.format(Number(item.remaining_value))}`}
               value={Number(item.approved_value)}
             />
           ))}
@@ -284,14 +331,17 @@ export default async function MonthlyReportPage({
           empty="Sem pagamentos no período."
           pagination={{ page: paymentPage.page, totalPages: paymentPage.totalPages, pageParam: "pagina_pagamentos", label: "pagamentos do relatório", params: { inicio: range.start, fim: range.end } }}
         >
-          {paymentPage.items.map((item) => (
-            <Item
-              key={item.id}
-              title={item.expenses?.[0]?.description || "Despesa"}
-              subtitle={`${projectName(item)} · ${item.payment_date}`}
-              value={Number(item.amount)}
-            />
-          ))}
+          {paymentPage.items.map((item) => {
+            const expense = paymentExpense(item.expenses);
+            return (
+              <Item
+                key={item.id}
+                title={expense?.description || "Despesa"}
+                subtitle={`${projectName(item)} · ${relatedName(expense?.categories) || "Sem categoria"} · ${item.payment_date}`}
+                value={Number(item.amount)}
+              />
+            );
+          })}
         </List>
         <List
           title={`Orçamentos pendentes (${budgetPage.count})`}
@@ -302,13 +352,103 @@ export default async function MonthlyReportPage({
             <Item
               key={item.id}
               title={item.title}
-              subtitle={projectName(item)}
+              subtitle={`${projectName(item)} · ${relatedName(item.categories) || "Sem categoria"}`}
               value={Number(item.budget_value)}
             />
           ))}
         </List>
       </section>
     </div>
+  );
+}
+
+function CategoryReportCard({
+  title,
+  description,
+  rows,
+  showIncome = false,
+  showExpense = false,
+}: {
+  title: string;
+  description: string;
+  rows: CategoryReportRow[];
+  showIncome?: boolean;
+  showExpense?: boolean;
+}) {
+  const incomeTotal = rows.reduce(
+    (total, row) => total + Number(row.income_total),
+    0,
+  );
+  const expenseTotal = rows.reduce(
+    (total, row) => total + Number(row.expense_total),
+    0,
+  );
+
+  return (
+    <Card className="flex min-h-[20rem] flex-col">
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+        <CardDescription>{description}</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-1 flex-col gap-4">
+        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">
+          {showIncome ? (
+            <div className="rounded-lg bg-emerald-50 p-3 text-emerald-900">
+              <p className="text-xs font-medium">Entradas</p>
+              <strong>{money.format(incomeTotal)}</strong>
+            </div>
+          ) : null}
+          {showExpense ? (
+            <div className="rounded-lg bg-rose-50 p-3 text-rose-900">
+              <p className="text-xs font-medium">Saídas aprovadas</p>
+              <strong>{money.format(expenseTotal)}</strong>
+            </div>
+          ) : null}
+        </div>
+        <div className="space-y-2" role="list" aria-label={title}>
+          {rows.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              Nenhuma categoria deste tipo cadastrada.
+            </p>
+          ) : (
+            rows.map((row) => (
+              <article
+                className="rounded-lg border p-3"
+                key={row.category_id ?? "unclassified-income"}
+                role="listitem"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm font-medium">{row.category_name}</p>
+                  {row.category_status === "inativo" ? (
+                    <Badge variant="outline">Inativa</Badge>
+                  ) : row.category_id === null ? (
+                    <Badge variant="outline">Requer classificação</Badge>
+                  ) : null}
+                </div>
+                <div className="mt-2 grid gap-1 text-xs text-muted-foreground">
+                  {showIncome ? (
+                    <p className="flex justify-between gap-3">
+                      <span>{row.income_count} entrada(s)</span>
+                      <strong className="text-emerald-700">
+                        {money.format(Number(row.income_total))}
+                      </strong>
+                    </p>
+                  ) : null}
+                  {showExpense ? (
+                    <p className="flex justify-between gap-3">
+                      <span>{row.expense_count} despesa(s)</span>
+                      <strong className="text-rose-700">
+                        {money.format(Number(row.expense_total))}
+                      </strong>
+                    </p>
+                  ) : null}
+                </div>
+              </article>
+            ))
+          )}
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 

@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(24);
+select plan(26);
 
 select ok(
   (select relrowsecurity from pg_class where oid = 'public.projects'::regclass),
@@ -79,6 +79,29 @@ select ok(
       and has_function_privilege('authenticated', procedure.oid, 'EXECUTE')
   ),
   'RPC de agregação financeira está disponível'
+);
+
+select ok(
+  exists (
+    select 1 from pg_proc procedure
+    join pg_namespace namespace on namespace.oid = procedure.pronamespace
+    where namespace.nspname = 'public'
+      and procedure.proname = 'get_project_category_report'
+      and not procedure.prosecdef
+      and has_function_privilege('authenticated', procedure.oid, 'EXECUTE')
+      and not has_function_privilege('anon', procedure.oid, 'EXECUTE')
+  ),
+  'relatório por categoria usa invocador e está restrito a usuários autenticados'
+);
+
+select ok(
+  exists (
+    select 1 from pg_constraint constraint_record
+    where constraint_record.conrelid = 'public.income_entries'::regclass
+      and constraint_record.conname = 'income_entries_category_required'
+      and not constraint_record.convalidated
+  ),
+  'novas entradas exigem categoria sem invalidar os registros legados'
 );
 
 select ok(
